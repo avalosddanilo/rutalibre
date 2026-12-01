@@ -1,6 +1,6 @@
 # Política de privacidad de Ruta Libre
 
-**Última actualización: 15 de octubre de 2026**
+**Última actualización: 1 de diciembre de 2026**
 
 ## Lo corto
 
