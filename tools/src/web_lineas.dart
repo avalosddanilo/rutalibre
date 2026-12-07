@@ -104,6 +104,30 @@ String networkPlace(String networkCode, String networkName) =>
       _ => networkName,
     };
 
+/// La página de una red: todas sus líneas juntas.
+String networkPath(String networkCode) =>
+    '${networkSlug(networkCode)}/index.html';
+
+/// El título de la página de una red, como lo busca la gente.
+///
+/// En Search Console, lo más buscado que trae gente al sitio es
+/// "recorrido chaco corrientes" y "paradas del chaco corrientes en
+/// resistencia": se lo busca por el nombre del servicio, no por "904". Y
+/// "recorrido colectivos resistencia", que no contestaba ninguna página de
+/// una sola línea.
+String networkTitle(String networkCode, String place) => switch (networkCode) {
+  'interurbano-chaco-corrientes' =>
+    'Colectivo Chaco–Corrientes: recorridos y paradas en Resistencia, '
+        'Barranqueras y Corrientes',
+  'interurbano-chaco' =>
+    'Colectivos interurbanos del Chaco: recorridos y paradas',
+  _ => 'Colectivos de $place: recorridos y paradas de todas las líneas',
+};
+
+/// De este meridiano al este, Corrientes: el río pasa entre las dos
+/// ciudades. La misma regla que usa el planificador para el 904.
+const _riverLng = -58.86;
+
 /// "904A" → "904a"; "Línea Ñ" → "linea-n". Solo minúsculas, números y guiones.
 String slug(String value) {
   const accents = {
@@ -164,6 +188,15 @@ Map<String, String> renderSite(
   };
   for (final line in data.lines) {
     files[line.path] = _linePage(line, data, baseUrl, og(ogLinePath(line)));
+  }
+  for (final MapEntry(key: code, value: lines) in _byNetwork(data).entries) {
+    files[networkPath(code)] = _networkPage(
+      code,
+      lines,
+      data,
+      baseUrl,
+      og(ogIndexPath),
+    );
   }
   return files;
 }
@@ -276,7 +309,7 @@ String _linePage(WebLine line, WebData data, String baseUrl, String ogImage) {
 ${_header(1)}
 <section class="hero hero-linea" style="--c:$color">
 <div class="ancho">
-<p class="migas"><a href="../index.html">Líneas</a> · ${_esc(place)}</p>
+<p class="migas"><a href="../index.html">Líneas</a> · <a href="index.html">${_esc(place)}</a></p>
 <h1><span class="badge grande">${_esc(line.code)}</span> Línea ${_esc(line.code)}</h1>
 <p class="sub">${_esc(_text(line.name))}</p>
 <p class="datos">$stopCount paradas · ${line.variants.length} ${line.variants.length == 1 ? 'recorrido' : 'recorridos'}</p>
@@ -349,11 +382,150 @@ ${_footer(data, line.networkCode)}
   );
 }
 
-String _index(WebData data, String baseUrl, String ogImage) {
+/// Las líneas de cada red, en el orden de [WebData.lines].
+Map<String, List<WebLine>> _byNetwork(WebData data) {
   final byNetwork = <String, List<WebLine>>{};
   for (final line in data.lines) {
     byNetwork.putIfAbsent(line.networkCode, () => []).add(line);
   }
+  return byNetwork;
+}
+
+/// La página de una red: todas sus líneas, en un mapa y en una lista.
+///
+/// Si las líneas cruzan el río (el Chaco–Corrientes), suma las paradas de
+/// cada lado y qué líneas paran en cada una: es lo que pregunta quien busca
+/// "paradas del chaco corrientes en resistencia".
+String _networkPage(
+  String code,
+  List<WebLine> lines,
+  WebData data,
+  String baseUrl,
+  String ogImage,
+) {
+  final place = networkPlace(code, lines.first.networkName);
+  final title = networkTitle(code, place);
+  final codes = [for (final l in lines) l.code];
+  final codesText = codes.length == 1
+      ? codes.first
+      : '${codes.sublist(0, codes.length - 1).join(', ')} y ${codes.last}';
+  final description =
+      'Los recorridos y las paradas de ${lines.length == 1 ? 'la línea' : 'las líneas'} '
+      '$codesText ($place): por dónde pasa cada una y dónde para. '
+      'Gratis en Ruta Libre.';
+
+  final cards = lines
+      .map((line) {
+        final stopCount = {
+          for (final v in line.variants)
+            for (final st in v.stops) st.name,
+        }.length;
+        return '<li><a href="../${line.path}">'
+            '<span class="badge" style="--c:${_safeColor(line.colorHex)}">${_esc(line.code)}</span>'
+            '<span>${_esc(_text(line.name))}<br><small>$stopCount paradas</small></span></a></li>';
+      })
+      .join('\n');
+
+  // Las paradas de cada lado del río, con las líneas que paran ahí.
+  final sides = <bool, Map<String, Set<String>>>{true: {}, false: {}};
+  for (final line in lines) {
+    for (final v in line.variants) {
+      for (final st in v.stops) {
+        sides[st.lng > _riverLng]!
+            .putIfAbsent(st.name, () => <String>{})
+            .add(line.code);
+      }
+    }
+  }
+  final crossesRiver = sides[true]!.isNotEmpty && sides[false]!.isNotEmpty;
+  String stopList(Map<String, Set<String>> stops) {
+    final names = stops.keys.toList()..sort();
+    return '<ul class="paradas-red">\n${names.map((n) {
+      final which = codes.where(stops[n]!.contains).join(', ');
+      return '<li>${_esc(n)} <span class="cuenta">${_esc(which)}</span></li>';
+    }).join('\n')}\n</ul>';
+  }
+
+  final stopsHtml = crossesRiver
+      ? '''
+<h2>Paradas del lado del Chaco <small>(Resistencia y Barranqueras)</small></h2>
+${stopList(sides[false]!)}
+<h2>Paradas en Corrientes</h2>
+${stopList(sides[true]!)}'''
+      : '';
+
+  final shapes = jsonEncode([
+    for (final line in lines)
+      for (final v in line.variants)
+        if (v.geometry.length > 1)
+          {
+            'c': _safeColor(line.colorHex),
+            'n': line.code,
+            'l': [
+              for (final (lat, lng) in v.geometry) [_round(lat), _round(lng)],
+            ],
+          },
+  ]).replaceAll('<', r'<');
+
+  return _page(
+    title: title,
+    description: description,
+    canonical: '$baseUrl${networkPath(code)}',
+    ogImage: ogImage,
+    depth: 1,
+    head:
+        '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">',
+    body:
+        '''
+${_header(1)}
+<section class="hero hero-linea">
+<div class="ancho">
+<p class="migas"><a href="../index.html">Líneas</a> · ${_esc(place)}</p>
+<h1>${_esc(title.split(':').first)}</h1>
+<p class="sub">${_esc(title.contains(':') ? title.split(':').last.trim() : '')}</p>
+<p class="datos">${lines.length} ${lines.length == 1 ? 'línea' : 'líneas'}: ${_esc(codesText)}</p>
+</div>
+</section>
+<main class="ancho">
+<div id="mapa" aria-label="Mapa de los recorridos"></div>
+<h2>Las líneas</h2>
+<ul class="lineas">
+$cards
+</ul>
+$stopsHtml
+${_cta(1, '¿Qué colectivo te lleva?', 'Ruta Libre te dice qué línea tomar, en qué esquina subir y en cuál bajar. Y te avisa antes de tu parada.')}
+</main>
+${_footer(data, code)}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function () {
+  if (!window.L) return;
+  var data = $shapes;
+  var map = L.map('mapa', { scrollWheelZoom: false });
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  }).addTo(map);
+  var all = [];
+  data.forEach(function (v) {
+    L.polyline(v.l, { color: v.c, weight: 4, opacity: 0.8 }).bindTooltip(v.n).addTo(map);
+    all = all.concat(v.l);
+  });
+  function fit() {
+    map.invalidateSize();
+    if (all.length) map.fitBounds(all, { padding: [16, 16] });
+    else map.setView([-27.46, -58.9], 11);
+  }
+  fit();
+  window.addEventListener('load', fit);
+})();
+</script>''',
+  );
+}
+
+String _index(WebData data, String baseUrl, String ogImage) {
+  final byNetwork = _byNetwork(data);
 
   final tabs = StringBuffer(
     '<button class="tab" type="button" data-red="" aria-pressed="true">Todas</button>\n',
@@ -367,7 +539,7 @@ String _index(WebData data, String baseUrl, String ogImage) {
     );
     sections
       ..writeln('<section class="red-lineas" data-red="$red">')
-      ..writeln('<h3>${_esc(place)}</h3>')
+      ..writeln('<h3><a href="${networkPath(code)}">${_esc(place)}</a></h3>')
       ..writeln('<ul class="lineas">');
     for (final line in lines) {
       // Lo que se busca: el número y el nombre, sin tildes ni mayúsculas.
@@ -562,7 +734,11 @@ ${_footer(data, null)}
 }
 
 String _sitemap(WebData data, String baseUrl) {
-  final urls = [baseUrl, for (final line in data.lines) '$baseUrl${line.path}'];
+  final urls = [
+    baseUrl,
+    for (final code in _byNetwork(data).keys) '$baseUrl${networkPath(code)}',
+    for (final line in data.lines) '$baseUrl${line.path}',
+  ];
   return '<?xml version="1.0" encoding="UTF-8"?>\n'
       '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
       '${urls.map((u) => '  <url><loc>${_esc(u)}</loc></url>').join('\n')}\n'
@@ -815,6 +991,10 @@ h3{margin:0}
 .paradas li:first-child,.paradas li:last-child{font-weight:800}
 .paradas li:first-child::before,.paradas li:last-child::before{background:var(--c)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
+.paradas-red{columns:2 220px;padding-left:18px}
+.paradas-red li{break-inside:avoid;margin:0 0 4px}
+.lineas small{color:var(--gris)}
+h3 a{color:inherit}
 .chip{display:inline-block;min-width:48px;text-align:center;padding:8px 10px;border-radius:10px;background:var(--c);color:#fff;font-weight:800;text-decoration:none}
 footer{background:var(--negro);color:#a8a8a8;font-size:13px;margin-top:40px;padding:24px 0}
 footer a{color:#fff}

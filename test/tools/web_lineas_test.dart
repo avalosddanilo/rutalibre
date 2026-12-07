@@ -65,7 +65,13 @@ void main() {
         'estilo.css',
         'corrientes/linea-102.html',
         'chaco-corrientes/linea-904a.html',
+        'corrientes/index.html',
+        'chaco-corrientes/index.html',
       ]),
+    );
+    expect(
+      files['sitemap.xml'],
+      contains('${base}chaco-corrientes/index.html'),
     );
     expect(files['sitemap.xml'], contains('${base}corrientes/linea-102.html'));
     expect(files['robots.txt'], contains('${base}sitemap.xml'));
@@ -158,6 +164,61 @@ void main() {
       conOg['chaco-corrientes/linea-904a.html'],
       contains('og:image" content="${base}img/compartir.jpg"'),
     );
+  });
+
+  test('el Chaco–Corrientes tiene su página, como lo busca la gente', () {
+    // Search Console: "recorrido chaco corrientes" y "paradas del chaco
+    // corrientes en resistencia" son lo que más trae gente al sitio.
+    final data = WebData(
+      updatedOn: '13/10/2026',
+      lines: [
+        const WebLine(
+          networkCode: 'interurbano-chaco-corrientes',
+          networkName: 'Chaco ↔ Corrientes',
+          code: '904A',
+          name: 'Chaco ↔ Corrientes por el Campus',
+          colorHex: '#7B1FA2',
+          variants: [
+            WebVariant(
+              name: 'Ida',
+              branch: 'A',
+              direction: 0,
+              stops: [
+                WebStop(
+                  name: 'Av. Sarmiento y Ávalos',
+                  lat: -27.44,
+                  lng: -58.99,
+                ),
+                WebStop(name: 'Plaza Cabral', lat: -27.47, lng: -58.83),
+              ],
+              geometry: [(-27.44, -58.99), (-27.47, -58.83)],
+            ),
+          ],
+        ),
+      ],
+    );
+    final page = renderSite(
+      data,
+      baseUrl: base,
+    )['chaco-corrientes/index.html']!;
+    expect(page, contains('<title>Colectivo Chaco–Corrientes: recorridos'));
+    expect(page, contains('href="../chaco-corrientes/linea-904a.html"'));
+    // Las paradas, separadas por lado del río.
+    final chaco = page.indexOf('Paradas del lado del Chaco');
+    final corrientes = page.indexOf('Paradas en Corrientes');
+    expect(chaco, greaterThan(0));
+    expect(corrientes, greaterThan(chaco));
+    expect(
+      page.indexOf('Av. Sarmiento y Ávalos'),
+      inInclusiveRange(chaco, corrientes),
+    );
+    expect(page.indexOf('Plaza Cabral'), greaterThan(corrientes));
+  });
+
+  test('una red de un solo lado del río no lista paradas por lado', () {
+    final page = renderSite(_data(), baseUrl: base)['corrientes/index.html']!;
+    expect(page, contains('<title>Colectivos de Corrientes: recorridos'));
+    expect(page, isNot(contains('Paradas del lado del Chaco')));
   });
 
   test('hay una plantilla de imagen por línea y una para la portada', () {
