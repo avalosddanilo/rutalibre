@@ -459,8 +459,38 @@ String _index(WebData data, String baseUrl, String ogImage) {
       )
       .join('\n');
 
+  // La marca PRIMERO en la portada. Quien googlea "ruta libre" no encontraba
+  // la app: el título empezaba por "Colectivos de…" y la marca quedaba al
+  // final, cortada en el resultado. Las páginas de línea siguen con la marca
+  // al final, porque ahí lo que se busca es la línea.
+  final appLd = jsonEncode([
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      'name': 'Ruta Libre',
+      'alternateName': ['Ruta Libre app', 'rutalibreapp'],
+      'url': baseUrl,
+      'inLanguage': 'es-AR',
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'MobileApplication',
+      'name': 'Ruta Libre',
+      'operatingSystem': 'ANDROID',
+      'applicationCategory': 'TravelApplication',
+      'description':
+          'App de colectivos del Gran Resistencia y Corrientes capital: qué '
+          'línea tomar, dónde subir y dónde bajar. Gratis y sin publicidad.',
+      'url': baseUrl,
+      'downloadUrl': playUrl,
+      'inLanguage': 'es-AR',
+      'offers': {'@type': 'Offer', 'price': '0', 'priceCurrency': 'ARS'},
+    },
+  ]).replaceAll('<', r'\u003c');
+
   return _page(
-    title: 'Colectivos de Resistencia y Corrientes: recorridos y paradas',
+    title: 'Ruta Libre: la app de colectivos de Resistencia y Corrientes',
+    brandInTitle: true,
     description:
         'Los recorridos y las paradas de las ${data.lines.length} líneas de '
         'colectivo del Gran Resistencia y Corrientes capital. Y la app gratis '
@@ -468,7 +498,9 @@ String _index(WebData data, String baseUrl, String ogImage) {
     canonical: baseUrl,
     ogImage: ogImage,
     depth: 0,
-    head: '<script type="application/ld+json">$faqLd</script>',
+    head:
+        '<script type="application/ld+json">$faqLd</script>\n'
+        '<script type="application/ld+json">$appLd</script>',
     body:
         '''
 ${_header(0)}
@@ -543,6 +575,7 @@ String _sitemap(WebData data, String baseUrl) {
 
 String _page({
   required String title,
+  bool brandInTitle = false,
   required String description,
   required String canonical,
   required String ogImage,
@@ -557,7 +590,7 @@ String _page({
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${_esc(title)} | Ruta Libre</title>
+<title>${_esc(brandInTitle ? title : '$title | Ruta Libre')}</title>
 <meta name="description" content="${_esc(description)}">
 <link rel="canonical" href="${_esc(canonical)}">
 <meta property="og:title" content="${_esc(title)}">
