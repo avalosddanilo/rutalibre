@@ -172,6 +172,17 @@ void main() {
     expect(index, contains('id="q" type="search"'));
     expect(index, contains('data-red="corrientes"'));
     expect(index, contains('"@type":"FAQPage"'));
+    // Quien googlea "ruta libre" tiene que encontrar la app: la marca va
+    // primero en el título de la portada, y una sola vez.
+    expect(
+      index,
+      contains(
+        '<title>Ruta Libre: la app de colectivos de Resistencia y '
+        'Corrientes</title>',
+      ),
+    );
+    expect(index, contains('"@type":"MobileApplication"'));
+    expect(index, contains('"@type":"WebSite"'));
     // Lo que se busca va sin tildes ni mayúsculas, como se escribe apurado.
     expect(index, contains('data-q="102 laguna brava'));
   });
